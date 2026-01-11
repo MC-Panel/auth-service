@@ -1,0 +1,228 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/prisma/generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model audit_logs {
+  id            String         @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  org_id        String?        @db.Uuid
+  user_id       String?        @db.Uuid
+  action        String
+  entity_type   String
+  entity_id     String?        @db.Uuid
+  meta          Json?
+  created_at    DateTime       @default(now()) @db.Timestamp(6)
+  organizations organizations? @relation(fields: [org_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users         users?         @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([org_id], map: "idx_audit_org_id")
+}
+
+model backups {
+  id         String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  server_id  String        @db.Uuid
+  type       backup_type
+  status     backup_status @default(PENDING)
+  path       String?
+  size_bytes BigInt?
+  created_at DateTime      @default(now()) @db.Timestamp(6)
+  servers    servers       @relation(fields: [server_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model org_members {
+  org_id        String        @db.Uuid
+  user_id       String        @db.Uuid
+  role_id       String        @db.Uuid
+  organizations organizations @relation(fields: [org_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  roles         roles         @relation(fields: [role_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users         users         @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([org_id, user_id])
+}
+
+model organizations {
+  id            String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name          String
+  owner_user_id String        @db.Uuid
+  description   String?
+  created_at    DateTime      @default(now()) @db.Timestamp(6)
+  audit_logs    audit_logs[]
+  org_members   org_members[]
+  users         users         @relation(fields: [owner_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  servers       servers[]
+}
+
+model permissions {
+  id               String             @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  key              String             @unique
+  description      String?
+  role_permissions role_permissions[]
+}
+
+model role_permissions {
+  role_id       String      @db.Uuid
+  permission_id String      @db.Uuid
+  permissions   permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  roles         roles       @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([role_id, permission_id])
+}
+
+model roles {
+  id               String             @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name             String
+  scope            role_scope
+  is_system        Boolean            @default(false)
+  org_members      org_members[]
+  role_permissions role_permissions[]
+  server_members   server_members[]
+
+  @@unique([name, scope])
+}
+
+model server_instances {
+  id                  String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  server_id           String    @db.Uuid
+  docker_container_id String
+  docker_image        String
+  data_volume         String
+  created_at          DateTime  @default(now()) @db.Timestamp(6)
+  last_seen_at        DateTime? @db.Timestamp(6)
+  servers             servers   @relation(fields: [server_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([server_id], map: "idx_server_instances_server_id")
+}
+
+model server_members {
+  server_id String  @db.Uuid
+  user_id   String  @db.Uuid
+  role_id   String  @db.Uuid
+  roles     roles   @relation(fields: [role_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  servers   servers @relation(fields: [server_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users     users   @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([server_id, user_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model server_ports {
+  id            String  @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  server_id     String  @db.Uuid
+  internal_port Int
+  external_port Int
+  protocol      String
+  servers       servers @relation(fields: [server_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([external_port, protocol])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model servers {
+  id                String             @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  org_id            String             @db.Uuid
+  name              String
+  type              server_type
+  minecraft_version String
+  max_ram_mb        Int
+  status            server_status      @default(STOPPED)
+  created_at        DateTime           @default(now()) @db.Timestamp(6)
+  updated_at        DateTime           @default(now()) @db.Timestamp(6)
+  backups           backups[]
+  server_instances  server_instances[]
+  server_members    server_members[]
+  server_ports      server_ports[]
+  organizations     organizations      @relation(fields: [org_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([org_id], map: "idx_servers_org_id")
+}
+
+model sessions {
+  id                 String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id            String    @db.Uuid
+  refresh_token_hash String
+  user_agent         String?
+  ip                 String?
+  expires_at         DateTime  @db.Timestamp(6)
+  revoked_at         DateTime? @db.Timestamp(6)
+  created_at         DateTime  @default(now()) @db.Timestamp(6)
+  users              users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id], map: "idx_sessions_user_id")
+}
+
+model tasks {
+  id         String      @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  type       String
+  payload    Json
+  status     task_status @default(QUEUED)
+  attempts   Int         @default(0)
+  last_error String?
+  run_after  DateTime?   @db.Timestamp(6)
+  created_by String?     @db.Uuid
+  created_at DateTime    @default(now()) @db.Timestamp(6)
+  updated_at DateTime    @default(now()) @db.Timestamp(6)
+  users      users?      @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([status], map: "idx_tasks_status")
+}
+
+model users {
+  id             String           @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  email          String           @unique
+  username       String           @unique
+  password_hash  String
+  totp_secret    String?
+  totp_enabled   Boolean          @default(false)
+  is_active      Boolean          @default(true)
+  created_at     DateTime         @default(now()) @db.Timestamp(6)
+  updated_at     DateTime         @default(now()) @db.Timestamp(6)
+  audit_logs     audit_logs[]
+  org_members    org_members[]
+  organizations  organizations[]
+  server_members server_members[]
+  sessions       sessions[]
+  tasks          tasks[]
+}
+
+enum backup_status {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+}
+
+enum backup_type {
+  MANUAL
+  SCHEDULED
+}
+
+enum role_scope {
+  org
+  server
+}
+
+enum server_status {
+  STOPPED
+  STARTING
+  RUNNING
+  STOPPING
+  ERROR
+}
+
+enum server_type {
+  VANILLA
+  PAPER
+  FABRIC
+  FORGE
+}
+
+enum task_status {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
